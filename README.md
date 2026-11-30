@@ -35,9 +35,9 @@
 | GitHub / GitHub Pages | **本仓库目录**（包含 `index.html`、`assets/`、`README.md`、`.github/`） | 推送到 GitHub 仓库，开启 Pages |
 | 小红书小工具 | `cijing-ielts-minitool.zip` | 只有 `index.html` + `assets/`，上传到创服平台 |
 
-如果你拿到的是 `.zip` 且里面有 `index.html` 和 `assets/`，那是**小红书小工具包**，不能直接当作 GitHub 仓库上传；GitHub 要上传下面这个目录的**内容**。
+如果你拿到的是 `.zip` 且里面有 `index.html` 和 `assets/`，那是**小红书小工具包**，不能直接当作 GitHub 仓库上传；GitHub 要上传本目录的**内容**。
 
-本目录已经初始化为 `main` 分支的 Git 仓库（本地已有一个初始 commit）。在 GitHub 新建空仓库后，直接执行：
+本目录已经初始化为 `main` 分支的 Git 仓库（含完整提交历史）。在 GitHub 新建空仓库后，直接执行：
 
 ```bash
 git remote add origin https://github.com/<你的用户名>/<仓库名>.git
