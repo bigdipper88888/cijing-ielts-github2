@@ -1,0 +1,7 @@
+tools/build/
+tools/*.log
+__pycache__/
+*.pyc
+.DS_Store
+node_modules/
+.vscode/

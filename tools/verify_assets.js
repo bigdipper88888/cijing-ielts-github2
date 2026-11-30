@@ -1,0 +1,11 @@
+const fs = require('fs');
+const html = fs.readFileSync('index.html', 'utf8');
+const refs = [...html.matchAll(/(?:src|href)="([^"]+)"/g)].map(m => m[1]);
+console.log('refs', refs);
+console.log('missing', refs.filter(r => !r.startsWith('http') && !r.startsWith('data:') && !r.startsWith('#') && !fs.existsSync(r)));
+global.window = {};
+require('../assets/data.js');
+const d = window.WORD_DATA;
+const miss = d.entries.filter(e => e.scene && !fs.existsSync(e.scene)).map(e => e.scene);
+console.log('missing scenes', miss.length);
+console.log('entries', d.entries.length, 'images', d.meta.images);
