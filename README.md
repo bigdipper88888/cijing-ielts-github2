@@ -37,6 +37,15 @@
 
 如果你拿到的是 `.zip` 且里面有 `index.html` 和 `assets/`，那是**小红书小工具包**，不能直接当作 GitHub 仓库上传；GitHub 要上传下面这个目录的**内容**。
 
+本目录已经初始化为 `main` 分支的 Git 仓库（本地已有一个初始 commit）。在 GitHub 新建空仓库后，直接执行：
+
+```bash
+git remote add origin https://github.com/<你的用户名>/<仓库名>.git
+git push -u origin main
+```
+
+也可以把本目录内容直接拖到 GitHub 网页上传（不要上传 `cijing-ielts-minitool.zip`）。
+
 ## 本地运行
 
 这是一个纯静态项目，不需要构建步骤。
@@ -124,6 +133,13 @@ python tools/build_zip.py
 ```
 
 脚本只收集 `index.html` 和 `assets/` 中允许的静态文件，并检查是否多套了一层目录。
+
+如果要生成 GitHub 源码归档（自动排除 `.git`、`tools/build`、缓存）：
+
+```bash
+python tools/build_github_zip.py
+# 输出：../cijing-ielts-github.zip
+```
 
 ## 目录
 
