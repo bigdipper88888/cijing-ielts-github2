@@ -2,6 +2,7 @@ tools/build/
 tools/*.log
 __pycache__/
 *.pyc
+_site/
 .DS_Store
 node_modules/
 .vscode/
