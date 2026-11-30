@@ -243,7 +243,7 @@
     return String(word).length > 18 ? ' is-long' : '';
   }
 
-  function highlight(text, word) {
+  function highlight(text, word, hit) {
     var raw = String(text || '');
     if (raw.indexOf('**') !== -1) {
       var parts = raw.split('**');
@@ -253,10 +253,11 @@
       }
       return html;
     }
-    if (!word) return esc(raw);
-    var idx = raw.toLowerCase().indexOf(String(word).toLowerCase());
+    var target = hit || word;
+    if (!target) return esc(raw);
+    var idx = raw.toLowerCase().indexOf(String(target).toLowerCase());
     if (idx === -1) return esc(raw);
-    return esc(raw.slice(0, idx)) + '<mark>' + esc(raw.slice(idx, idx + String(word).length)) + '</mark>' + esc(raw.slice(idx + String(word).length));
+    return esc(raw.slice(0, idx)) + '<mark>' + esc(raw.slice(idx, idx + String(target).length)) + '</mark>' + esc(raw.slice(idx + String(target).length));
   }
 
   function categoryOf(entry) {
@@ -267,6 +268,15 @@
     if (entry.scene) return entry.scene;
     var c = categoryOf(entry);
     return c.img;
+  }
+
+  function teaser(text, max) {
+    var t = String(text || '').replace(/\*\*/g, '').replace(/\s+/g, ' ').trim();
+    if (t.length <= max) return t;
+    var cut = t.slice(0, max);
+    var space = cut.lastIndexOf(' ');
+    if (space > max * 0.55) cut = cut.slice(0, space);
+    return cut.replace(/[,;:]$/, '') + '…';
   }
 
   function artStyle(entry) {
@@ -361,7 +371,7 @@
     heroWord.className = 'hero-word' + wordClass(hero.word);
     $('#heroPhonetic').textContent = hero.phonetic || '';
     $('#heroCn').textContent = hero.cn;
-    $('#heroLine').textContent = hero.examples.length ? '“' + hero.examples[0].replace(/\*\*/g, '') + '”' : '点开词卡，看看它的用法。';
+    $('#heroLine').textContent = hero.examples.length ? '“' + teaser(hero.examples[0], 104) + '”' : '点开词卡，看看它的用法。';
     $('#heroBadge').textContent = hero.kind === 'word' ? "TODAY'S WORD" : (hero.kind === 'idiom' ? "TODAY'S IDIOM" : "TODAY'S PHRASE");
 
     var cta = $('#heroCta span');
@@ -485,8 +495,8 @@
 
   /* ---------------- detail ---------------- */
 
-  function detailExampleHtml(text, word) {
-    return '<div class="example-block">“' + highlight(text, word) + '”</div>';
+  function detailExampleHtml(text, word, hit, label) {
+    return '<div class="example-block">' + (label ? '<span class="example-label">' + label + '</span>' : '') + '“' + highlight(text, word, hit) + '”</div>';
   }
 
   function openDetail(id) {
@@ -508,7 +518,10 @@
       '<button class="fav-detail' + (fav ? ' is-fav' : '') + '" type="button" data-action="fav" aria-label="收藏">' + (fav ? '♥' : '♡') + '</button></div></div>';
 
     html += '<div class="detail-section"><span class="eyebrow">BAND 8 EXAMPLE</span><h3>放进句子里</h3>';
-    for (var i = 0; i < e.examples.length; i++) html += detailExampleHtml(e.examples[i], e.word);
+    for (var i = 0; i < e.examples.length; i++) {
+      var exLabel = e.model ? (i === 0 ? (e.kind === 'idiom' ? '8 分习语模板' : '8 分模板句') : '补充例句') : '';
+      html += detailExampleHtml(e.examples[i], e.word, e.hit, exLabel);
+    }
     html += '</div>';
 
     if (e.root) {
@@ -668,8 +681,9 @@
 
     if (s.revealed) {
       html += '<div class="study-details"><div class="study-cn">' + esc(e.cn) + '</div>';
+      if (e.model) html += '<div class="study-note"><b>8 分模板句</b> · 第一句可以整句背下来，第二句帮你回到真实语境。</div>';
       for (var i = 0; i < e.examples.length; i++) {
-        html += '<div class="study-example">“' + highlight(e.examples[i], e.word) + '”</div>';
+        html += '<div class="study-example">“' + highlight(e.examples[i], e.word, e.hit) + '”</div>';
       }
       if (e.root) html += '<div class="study-note"><b>记忆锚点</b> · ' + esc(e.root) + '</div>';
       if (e.topic) html += '<div class="study-note"><b>场景</b> · ' + esc(e.topic) + '</div>';

@@ -1887,6 +1887,16 @@ img {
   line-height: 1.7;
 }
 
+.example-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--accent);
+  font-family: var(--font-sans);
+  font-size: 8px;
+  font-weight: 700;
+  letter-spacing: 0.14em;
+}
+
 .example-block + .example-block {
   margin-top: 8px;
 }

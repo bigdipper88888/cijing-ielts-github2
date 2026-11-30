@@ -20,6 +20,9 @@ async function shot(name) { const d = await send("Page.captureScreenshot", { for
 
 await send("Page.enable");
 await send("Runtime.enable");
+await send("Network.enable");
+await send("Network.setCacheDisabled", { cacheDisabled: true });
+await send("Network.clearBrowserCache");
 await send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
 await ev("localStorage.clear()");
 await send("Page.navigate", { url: "http://127.0.0.1:8765/index.html" });

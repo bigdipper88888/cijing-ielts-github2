@@ -16,6 +16,7 @@ from examples_c import EXAMPLES_C
 from examples_idioms import EXAMPLES_IDIOMS
 from data_meta import (CATEGORIES, READING_CATEGORY, THEME_CATEGORY, THEME_CN,
                        IDIOMS, READING_SYNONYMS, PHRASE_IPA)
+from long_examples import LONG_EXAMPLES
 
 BUILD = os.path.join(ROOT, "tools", "build")
 OUT = os.path.join(ROOT, "assets", "data.js")
@@ -138,6 +139,13 @@ def load_idioms():
 
 def main():
     entries = load_reading() + load_expressions() + load_idioms()
+    for e in entries:
+        pair = LONG_EXAMPLES.get(e["id"])
+        if pair:
+            e["examples"].insert(0, clean_text(pair[0]))
+            e["model"] = True
+            if pair[1]:
+                e["hit"] = pair[1]
     # A compact search field saves repeated work on every keystroke.
     for e in entries:
         e["s"] = (e["word"] + " " + e["cn"] + " " + " ".join(e.get("examples", []))
