@@ -134,7 +134,7 @@ python tools/build_zip.py
 
 脚本只收集 `index.html` 和 `assets/` 中允许的静态文件，并检查是否多套了一层目录。
 
-如果要生成 GitHub 源码归档（自动排除 `.git`、`tools/build`、缓存）：
+如果要生成 GitHub 源码归档（包含 `.git`，解压后可直接在 GitHub Desktop 里“Add local repository”；自动排除 `tools/build`、缓存）：
 
 ```bash
 python tools/build_github_zip.py

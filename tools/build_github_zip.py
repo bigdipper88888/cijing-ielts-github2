@@ -5,7 +5,7 @@ import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(os.path.dirname(ROOT), "cijing-ielts-github.zip")
-EXCLUDE_DIRS = {".git", "node_modules", "__pycache__", "build"}
+EXCLUDE_DIRS = {"node_modules", "__pycache__", "build"}
 EXCLUDE_FILES = {".DS_Store"}
 
 
@@ -26,10 +26,11 @@ def main():
         assert "index.html" in names
         assert "README.md" in names
         assert ".github/workflows/pages.yml" in names
-        assert not any(n.startswith(".git/") for n in names)
+        assert ".git/HEAD" in names
+        assert ".git/refs/heads/main" in names
     print("wrote", OUT)
     print("files", len(files), "bytes", os.path.getsize(OUT), "(%.2f MiB)" % (os.path.getsize(OUT) / 1048576.0))
-    print("root index:", "index.html" in names, "workflow:", ".github/workflows/pages.yml" in names)
+    print("root index:", "index.html" in names, "workflow:", ".github/workflows/pages.yml" in names, "git:", ".git/HEAD" in names)
 
 
 if __name__ == "__main__":
