@@ -141,6 +141,24 @@ python tools/build_github_zip.py
 # 输出：../cijing-ielts-github.zip
 ```
 
+## 图标
+
+应用图标已经生成多尺寸，放在 `assets/img/`：
+
+| 文件 | 用途 |
+| --- | --- |
+| `icon.svg` | 矢量源文件 |
+| `icon-1024.png` | 1024×1024 透明圆角，适合应用图标 |
+| `icon-square-1024.png` | 1024×1024 米色底方形，适合头像/平台图标 |
+| `icon-512.png` / `icon-192.png` / `icon-180.png` | 常用应用与 Apple Touch 尺寸 |
+| `icon-32.png` / `favicon.ico` | 浏览器 favicon |
+
+重新生成：
+
+```bash
+python tools/make_icons.py
+```
+
 ## 目录
 
 ```text

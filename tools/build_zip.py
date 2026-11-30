@@ -19,6 +19,9 @@ def main():
                 full = os.path.join(dirpath, name)
                 rel = os.path.relpath(full, ROOT).replace(os.sep, "/")
                 ext = os.path.splitext(name)[1].lower()
+                if ext == ".ico":
+                    # .ico is a web/desktop favicon only; not a mini-tool asset type.
+                    continue
                 if ext not in ALLOWED:
                     raise SystemExit("disallowed file type: " + rel)
                 if name.startswith("."):
