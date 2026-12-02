@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <meta name="theme-color" content="#F7F1E7" />
-  <meta name="description" content="词境：把雅思词汇放进一幅画里。136 张原创例图、516 个高分表达、8 分例句、同义替换与英音朗读。" />
+  <meta name="description" content="词境：把雅思词汇放进一幅画里。136 张原创例图、516 个高分表达、自由背诵、左右滑动、8 分模板句、同义替换与跨设备同步。" />
   <title>词境 · IELTS 8+ 词汇卡</title>
   <link rel="icon" type="image/svg+xml" href="./assets/img/icon.svg" />
   <link rel="icon" type="image/png" sizes="32x32" href="./assets/img/icon-32.png" />
@@ -15,7 +15,7 @@
   <div class="page-grain" aria-hidden="true"></div>
   <div class="app" id="app">
     <header class="topbar">
-      <button class="brand" id="brandHome" type="button" aria-label="回到今日">
+      <button class="brand" id="brandHome" type="button" aria-label="回到学习">
         <span class="brand-seal">词</span>
         <span class="brand-copy">
           <strong>词境</strong>
@@ -37,16 +37,16 @@
     <main class="screens" id="screens">
       <section class="screen is-active" id="screen-home" data-screen="home">
         <div class="home-kicker reveal">
-          <span class="eyebrow">A WORD A DAY</span>
+          <span class="eyebrow">LEARN FREELY</span>
           <span class="kicker-line"></span>
-          <span class="kicker-cn">把词汇，放进一幅画里</span>
+          <span class="kicker-cn">想背多少，就背多少</span>
         </div>
 
-        <article class="hero-card reveal" id="heroCard" aria-label="今日单词">
+        <article class="hero-card reveal" id="heroCard" aria-label="今日推荐单词">
           <img class="hero-img" id="heroImg" src="./assets/img/words/r001.webp" alt="whip up 的杂志风插画" />
           <div class="hero-shade"></div>
           <div class="hero-top">
-            <span class="hero-badge" id="heroBadge">TODAY'S WORD</span>
+            <span class="hero-badge" id="heroBadge">A WORD TO START</span>
             <button class="speak-btn hero-speak" id="heroSpeak" type="button" aria-label="朗读今日单词">
               <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="currentColor"/><path d="M17 8.5c1.2 1 1.2 6 0 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg>
             </button>
@@ -60,7 +60,7 @@
             <p class="hero-line" id="heroLine">“I managed to whip up a simple pasta in under 20 minutes.”</p>
           </div>
           <button class="hero-cta" id="heroCta" type="button">
-            <span>开始今日学习</span>
+            <span>开始自由背诵</span>
             <span class="cta-arrow" aria-hidden="true">→</span>
           </button>
         </article>
@@ -71,13 +71,13 @@
               <circle cx="24" cy="24" r="20" fill="none" stroke="rgba(31,59,87,.12)" stroke-width="4"/>
               <circle id="ringProgress" cx="24" cy="24" r="20" fill="none" stroke="#B05226" stroke-width="4" stroke-linecap="round" stroke-dasharray="125.6" stroke-dashoffset="125.6" transform="rotate(-90 24 24)"/>
             </svg>
-            <span id="ringText">0/12</span>
+            <span id="ringText">0%</span>
           </div>
           <div class="daily-copy">
-            <b id="dailyTitle">今日 12 词</b>
-            <span id="dailySub">先看图猜词，再翻面确认</span>
+            <b id="dailyTitle">自由背诵</b>
+            <span id="dailySub">不设每日上限 · 左右滑动切换词卡</span>
           </div>
-          <button class="text-btn" id="dailyReview" type="button">继续</button>
+          <button class="text-btn" id="dailyReview" type="button">开始</button>
         </div>
 
         <div class="stats-row reveal" aria-label="学习统计">
@@ -97,8 +97,8 @@
 
         <div class="section-head reveal">
           <div>
-            <span class="eyebrow">SCENE BY SCENE</span>
-            <h2>按场景背</h2>
+            <span class="eyebrow">SWIPE TO LEARN</span>
+            <h2>分板块背诵</h2>
           </div>
           <button class="text-btn" id="allWords" type="button">全部词库 →</button>
         </div>
@@ -148,6 +148,10 @@
           <span id="listCount">正在整理…</span>
           <span class="list-hint">点卡片查看完整词卡</span>
         </div>
+        <button class="study-filter-btn" id="studyFiltered" type="button">
+          <span>背诵当前板块</span>
+          <span class="study-filter-arrow" aria-hidden="true">→</span>
+        </button>
         <div class="word-list" id="wordList"></div>
         <button class="load-more" id="loadMore" type="button" hidden>加载更多</button>
         <div class="empty-state" id="emptyState" hidden>
@@ -260,6 +264,20 @@
           <div class="setting-note">朗读由设备内置语音合成完成，不消耗流量；不同机型音色会略有差异。</div>
         </div>
 
+        <div class="settings-card sync-card">
+          <span class="field-label">跨设备同步</span>
+          <div class="sync-status-row">
+            <span class="sync-dot" id="syncDot" aria-hidden="true"></span>
+            <p id="syncStatus">正在检测当前设备的同步能力…</p>
+          </div>
+          <div class="sync-btn-row">
+            <button class="sync-btn" id="cloudSyncBtn" type="button" hidden>立即云同步</button>
+            <button class="sync-btn" id="exportSync" type="button">导出同步码</button>
+            <button class="sync-btn" id="importSync" type="button">导入同步码</button>
+          </div>
+          <div class="setting-note" id="syncNote">云同步仅在支持小红书云存储的客户端可用；其他设备可用同步码手动迁移学习记录。</div>
+        </div>
+
         <button class="profile-row" id="goFav" type="button">
           <span class="row-icon">♥</span>
           <span class="row-copy"><b>我的收藏</b><em>把想再看的词放在一起</em></span>
@@ -280,14 +298,14 @@
         </div>
 
         <button class="danger-link" id="resetProgress" type="button">重置学习记录</button>
-        <p class="version-line">词境 · IELTS 8+ · Offline Edition 1.0</p>
+        <p class="version-line">词境 · IELTS 8+ · Free Edition 1.1</p>
       </section>
     </main>
 
     <nav class="tabbar" aria-label="主导航">
       <button class="tab is-active" type="button" data-tab="home">
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-5v-6h-4v6H5a1 1 0 0 1-1-1z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
-        <span>今日</span>
+        <span>学习</span>
       </button>
       <button class="tab" type="button" data-tab="library">
         <svg viewBox="0 0 24 24" width="21" height="21" aria-hidden="true"><path d="M4 5.5C4 4.7 4.7 4 5.5 4H10v16H5.5C4.7 20 4 19.3 4 18.5zM20 5.5c0-.8-.7-1.5-1.5-1.5H14v16h4.5c.8 0 1.5-.7 1.5-1.5z" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></svg>
@@ -330,6 +348,21 @@
       </div>
       <footer class="study-actions" id="studyActions"></footer>
     </div>
+  </div>
+
+  <div class="sync-layer" id="syncLayer" hidden>
+    <div class="sync-backdrop" id="syncBackdrop"></div>
+    <section class="sync-dialog" role="dialog" aria-modal="true" aria-label="同步码">
+      <span class="eyebrow">SYNC CODE</span>
+      <h3 id="syncTitle">同步码</h3>
+      <p id="syncHint"></p>
+      <textarea id="syncText" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <div class="sync-dialog-actions">
+        <button class="ghost-btn" id="syncSelect" type="button">全选</button>
+        <button class="primary-btn" id="syncApply" type="button" hidden>导入</button>
+        <button class="ghost-btn" id="syncClose" type="button">关闭</button>
+      </div>
+    </section>
   </div>
 
   <div class="toast" id="toast" role="status" aria-live="polite"></div>

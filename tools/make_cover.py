@@ -39,7 +39,7 @@ d.ellipse([-240, 1030, 320, 1590], fill=(231, 218, 198))
 # top rule and kicker
 d.line([70, 100, 1010, 100], fill=(31, 59, 87, 40), width=2)
 d.text((70, 68), "THE READING CLUB", font=serif_en_b, fill=ACCENT)
-d.text((70, 132), "A WORD A DAY  ·  IELTS 8+", font=serif_en, fill=MUTED)
+d.text((70, 132), "LEARN FREELY  ·  IELTS 8+", font=serif_en, fill=MUTED)
 
 # title
 d.text((64, 230), "把雅思词汇，", font=serif_cn, fill=INK)
@@ -47,10 +47,10 @@ d.text((64, 350), "放进一幅画里。", font=serif_cn, fill=INK)
 
 # subtitle
 d.text((70, 500), "136 张杂志风例图，516 个高分表达。", font=sans, fill=(63, 83, 101))
-d.text((70, 542), "先看图猜词，再翻面确认。", font=sans, fill=(63, 83, 101))
+d.text((70, 542), "自由背诵 · 左右滑动 · 8 分模板句。", font=sans, fill=(63, 83, 101))
 
 # feature chips
-chips = ["8 分例句", "同义替换", "英/美音朗读", "离线可用"]
+chips = ["8 分模板句", "同义替换", "左右滑动", "跨设备同步"]
 x, y = 70, 620
 for c in chips:
     tw = d.textlength(c, font=sans_s)

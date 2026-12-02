@@ -22,6 +22,8 @@
   var searchTimer = null;
   var voices = [];
   var storageWarned = false;
+  var cloudPushTimer = null;
+  var cloudState = { checked: false, available: false, ok: false, last: 0, note: '' };
 
   var ui = {
     tab: 'home',
@@ -95,10 +97,11 @@
       fav: {},
       seen: {},
       review: {},
-      daily: { date: '', ids: [], done: [] },
       streak: { last: '', count: 0, best: 0 },
       quizBest: 0,
-      accent: 'en-GB'
+      accent: 'en-GB',
+      updatedAt: 0,
+      cloudId: ''
     };
   }
 
@@ -113,15 +116,10 @@
       state.streak.count = Number(saved.streak.count) || 0;
       state.streak.best = Number(saved.streak.best) || 0;
     }
-    if (saved.daily && typeof saved.daily === 'object' && saved.daily.date === dateKey()) {
-      state.daily = {
-        date: saved.daily.date,
-        ids: Array.isArray(saved.daily.ids) ? saved.daily.ids : [],
-        done: Array.isArray(saved.daily.done) ? saved.daily.done : []
-      };
-    }
     state.quizBest = Number(saved.quizBest) || 0;
     state.accent = saved.accent === 'en-US' ? 'en-US' : 'en-GB';
+    state.updatedAt = Number(saved.updatedAt) || 0;
+    state.cloudId = saved.cloudId || '';
   }
 
   var Store = {
@@ -170,11 +168,266 @@
     }
   };
 
+  /* ---------------- cross-device sync ---------------- */
+
+  function cloudApi() {
+    var mt = window.xhs && window.xhs.miniTool;
+    if (!mt) return null;
+    if (typeof mt.addCloudStorage !== 'function' ||
+        typeof mt.updateCloudStorage !== 'function' ||
+        typeof mt.queryCloudStorage !== 'function') return null;
+    return mt;
+  }
+
+  function cloudSnapshot() {
+    return {
+      v: 1,
+      known: state.known,
+      fav: state.fav,
+      seen: state.seen,
+      review: state.review,
+      streak: state.streak,
+      quizBest: state.quizBest,
+      accent: state.accent,
+      updatedAt: state.updatedAt || Date.now()
+    };
+  }
+
+  function cloudPull() {
+    var mt = cloudApi();
+    if (!mt) return Promise.resolve(null);
+    return Promise.resolve(mt.queryCloudStorage({ collection: 'cijing_progress_v1', limit: 20 }))
+      .then(function (res) {
+        var items = (res && res.items) || (res && res.data && res.data.items) || [];
+        var best = null;
+        for (var i = 0; i < items.length; i++) {
+          var content = items[i].content;
+          if (!content || !content.updatedAt) continue;
+          if (!best || Number(content.updatedAt) > Number(best.content.updatedAt)) {
+            best = { id: items[i].id, content: content };
+          }
+        }
+        return best;
+      });
+  }
+
+  function cloudPush() {
+    var mt = cloudApi();
+    if (!mt) return Promise.resolve(false);
+    var content = cloudSnapshot();
+    var call;
+    if (state.cloudId && typeof mt.updateCloudStorage === 'function') {
+      call = mt.updateCloudStorage({ collection: 'cijing_progress_v1', items: [{ id: state.cloudId, content: content }] });
+    } else {
+      call = mt.addCloudStorage({ collection: 'cijing_progress_v1', items: [{ content: content }] });
+    }
+    return Promise.resolve(call).then(function (res) {
+      if (!state.cloudId) {
+        var rows = (res && res.data) || (res && res.items) || [];
+        if (rows.length && rows[0].id) {
+          state.cloudId = rows[0].id;
+          Store.set(state);
+        }
+      }
+      cloudState.ok = true;
+      cloudState.last = Date.now();
+      renderSyncStatus();
+      return true;
+    }, function (err) {
+      if (err && (err.errCode === 1006 || err.errCode === 1005)) {
+        cloudState.available = false;
+      }
+      cloudState.ok = false;
+      renderSyncStatus();
+      return false;
+    });
+  }
+
+  function scheduleCloudPush() {
+    if (!cloudApi()) return;
+    clearTimeout(cloudPushTimer);
+    cloudPushTimer = setTimeout(function () {
+      cloudPush();
+    }, 4000);
+  }
+
+  function mergeProgress(local, remote) {
+    var out = freshState();
+    var key;
+    for (key in local.known) if (local.known[key]) out.known[key] = true;
+    for (key in remote.known) if (remote.known[key]) out.known[key] = true;
+    for (key in local.fav) if (local.fav[key]) out.fav[key] = true;
+    for (key in remote.fav) if (remote.fav[key]) out.fav[key] = true;
+    for (key in local.seen) out.seen[key] = Number(local.seen[key]) || 0;
+    for (key in remote.seen) out.seen[key] = Math.max(out.seen[key] || 0, Number(remote.seen[key]) || 0);
+    for (key in local.review) out.review[key] = local.review[key];
+    for (key in remote.review) {
+      if (!out.review[key] || (out.seen[key] || 0) <= (Number(remote.seen[key]) || 0)) out.review[key] = remote.review[key];
+    }
+    out.streak.last = (local.streak.last || '') > (remote.streak.last || '') ? local.streak.last : remote.streak.last;
+    out.streak.count = Math.max(Number(local.streak.count) || 0, Number(remote.streak.count) || 0);
+    out.streak.best = Math.max(Number(local.streak.best) || 0, Number(remote.streak.best) || 0);
+    out.quizBest = Math.max(Number(local.quizBest) || 0, Number(remote.quizBest) || 0);
+    out.accent = (Number(local.updatedAt) || 0) >= (Number(remote.updatedAt) || 0) ? local.accent : remote.accent;
+    out.updatedAt = Math.max(Number(local.updatedAt) || 0, Number(remote.updatedAt) || 0);
+    out.cloudId = local.cloudId || '';
+    return out;
+  }
+
+  function syncCloud(manual) {
+    if (!cloudApi()) {
+      if (manual) toast('当前设备不支持云同步，请用同步码');
+      return Promise.resolve(false);
+    }
+    cloudState.available = true;
+    return cloudPull().then(function (remote) {
+      if (remote && remote.content) {
+        var merged = mergeProgress(state, remote.content);
+        merged.cloudId = state.cloudId || remote.id || '';
+        if (Number(remote.content.updatedAt) > Number(state.updatedAt) || !state.updatedAt) {
+          state = merged;
+          state.updatedAt = Date.now();
+          saveSoon();
+          renderHome();
+          renderProfile();
+          if (ui.tab === 'library') renderList(true);
+        } else {
+          state.cloudId = merged.cloudId;
+        }
+      }
+      return cloudPush();
+    }).then(function (ok) {
+      if (manual) toast(ok ? '已同步到云端' : '云同步暂不可用，请稍后再试');
+      return ok;
+    }, function () {
+      cloudState.ok = false;
+      cloudState.available = false;
+      renderSyncStatus();
+      if (manual) toast('云同步暂不可用，请用同步码');
+      return false;
+    });
+  }
+
+  function b64encode(str) {
+    try { return window.btoa(unescape(encodeURIComponent(str))); } catch (e) { return ''; }
+  }
+
+  function b64decode(str) {
+    try { return decodeURIComponent(escape(window.atob(str))); } catch (e) { return ''; }
+  }
+
+  function makeSyncCode() {
+    var payload = {
+      v: 1,
+      known: Object.keys(state.known).filter(function (k) { return state.known[k]; }),
+      fav: Object.keys(state.fav).filter(function (k) { return state.fav[k]; }),
+      seen: state.seen,
+      review: state.review,
+      streak: state.streak,
+      quizBest: state.quizBest,
+      accent: state.accent,
+      updatedAt: Date.now()
+    };
+    return 'CJ1.' + b64encode(JSON.stringify(payload));
+  }
+
+  function toMap(values) {
+    var out = {};
+    if (Array.isArray(values)) {
+      for (var i = 0; i < values.length; i++) out[values[i]] = true;
+    } else if (values && typeof values === 'object') {
+      for (var k in values) if (values[k]) out[k] = true;
+    }
+    return out;
+  }
+
+  function applySyncCode(raw) {
+    var code = String(raw || '').trim();
+    if (code.indexOf('CJ1.') === 0) code = code.slice(4);
+    var text = b64decode(code);
+    if (!text) throw new Error('empty');
+    var data = JSON.parse(text);
+    if (!data || data.v !== 1) throw new Error('version');
+    var incoming = {
+      known: toMap(data.known),
+      fav: toMap(data.fav),
+      seen: data.seen || {},
+      review: data.review || {},
+      streak: data.streak || { last: '', count: 0, best: 0 },
+      quizBest: Number(data.quizBest) || 0,
+      accent: data.accent === 'en-US' ? 'en-US' : 'en-GB',
+      updatedAt: Number(data.updatedAt) || Date.now(),
+      cloudId: ''
+    };
+    state = mergeProgress(state, incoming);
+    state.updatedAt = Date.now();
+    saveSoon();
+    renderHome();
+    renderProfile();
+    if (ui.tab === 'library') renderList(true);
+  }
+
+  function renderSyncStatus() {
+    var dot = $('#syncDot');
+    var text = $('#syncStatus');
+    var btn = $('#cloudSyncBtn');
+    var note = $('#syncNote');
+    if (!dot || !text) return;
+    var api = cloudApi();
+    dot.className = 'sync-dot';
+    if (!api) {
+      text.textContent = IS_MINI ? '当前客户端暂不支持云同步，请使用同步码' : '浏览器 / GitHub 版：用同步码在设备间迁移';
+      if (btn) btn.hidden = true;
+      if (note) note.textContent = '同步码包含已掌握、收藏、复习次数与测验成绩，不包含账号信息。';
+      return;
+    }
+    if (btn) btn.hidden = false;
+    if (cloudState.ok) {
+      dot.classList.add('ok');
+      text.textContent = '云端已连接' + (cloudState.last ? ' · ' + new Date(cloudState.last).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+      if (note) note.textContent = '进度会自动合并到云端；换设备登录同一账号后会优先恢复较新的记录。';
+    } else if (cloudState.available) {
+      dot.classList.add('wait');
+      text.textContent = '云同步已就绪，正在等待同步';
+      if (note) note.textContent = '首次使用可能需要授权；若持续失败，请使用同步码。';
+    } else {
+      dot.classList.add('wait');
+      text.textContent = '云同步暂不可用，请使用同步码';
+      if (note) note.textContent = '云存储需要客户端支持，且可能处于内测；同步码不依赖网络。';
+    }
+  }
+
+  function openSyncDialog(mode) {
+    var layer = $('#syncLayer');
+    if (!layer) return;
+    var isImport = mode === 'import';
+    $('#syncTitle').textContent = isImport ? '导入同步码' : '导出同步码';
+    $('#syncHint').textContent = isImport
+      ? '粘贴另一台设备生成的同步码，学习记录会合并，不会覆盖你已有的进度。'
+      : '在另一台设备打开「导入同步码」，粘贴下面这段文字即可迁移。长按文本可复制。';
+    var area = $('#syncText');
+    area.value = isImport ? '' : makeSyncCode();
+    area.readOnly = !isImport;
+    $('#syncApply').hidden = !isImport;
+    $('#syncSelect').hidden = isImport;
+    layer.hidden = false;
+    document.body.classList.add('sheet-open');
+    setTimeout(function () { area.focus(); }, 80);
+  }
+
+  function closeSyncDialog() {
+    var layer = $('#syncLayer');
+    if (!layer) return;
+    layer.hidden = true;
+    document.body.classList.remove('sheet-open');
+  }
+
   function saveSoon() {
     if (!stateLoaded) {
       pendingSave = true;
       return;
     }
+    state.updatedAt = Date.now();
     clearTimeout(saveTimer);
     saveTimer = setTimeout(function () {
       Store.set(state).then(function (ok) {
@@ -187,52 +440,36 @@
         }
       });
     }, 320);
+    scheduleCloudPush();
   }
 
-  function ensureDaily() {
-    var today = dateKey();
-    var d = state.daily;
-    var ids = (d.ids || []).filter(function (id) { return !!MAP[id]; });
-    if (d.date !== today || ids.length !== 12) {
-      ids = pickDaily(today);
-      state.daily = { date: today, ids: ids, done: [] };
-    } else {
-      d.ids = ids;
-      d.done = (d.done || []).filter(function (id) { return ids.indexOf(id) !== -1; });
-    }
+  function featuredEntry() {
+    var seed = hashStr(dateKey() + '|featured|cijing');
+    var pool = ENTRIES.filter(function (e) { return !!e.scene; });
+    if (!pool.length) pool = ENTRIES;
+    return pool[seed % pool.length] || ENTRIES[0];
   }
 
-  function pickDaily(seedKey) {
-    var seed = hashStr(seedKey + '|cijing');
-    var words = seededShuffle(ENTRIES.filter(function (e) { return e.kind === 'word'; }), seed);
-    var phrases = seededShuffle(ENTRIES.filter(function (e) { return e.kind === 'expression'; }), seed + 17);
-    var idioms = seededShuffle(ENTRIES.filter(function (e) { return e.kind === 'idiom'; }), seed + 29);
-    var ids = [];
-    function take(pool, n) {
-      for (var i = 0; i < n && i < pool.length; i++) {
-        if (ids.indexOf(pool[i].id) === -1) ids.push(pool[i].id);
-      }
-    }
-    take(words, 6);
-    take(phrases, 4);
-    take(idioms, 2);
-    if (ids.length < 12) {
-      var rest = seededShuffle(ENTRIES, seed + 41);
-      for (var r = 0; r < rest.length && ids.length < 12; r++) {
-        if (ids.indexOf(rest[r].id) === -1) ids.push(rest[r].id);
-      }
-    }
-    return ids.slice(0, 12);
+  function allDeckIds() {
+    return seededShuffle(ENTRIES, Date.now()).map(function (e) { return e.id; });
   }
 
-  function dailyEntries() {
-    return state.daily.ids.map(function (id) { return MAP[id]; }).filter(Boolean);
+  function categoryDeckIds(catId) {
+    var pool = ENTRIES.filter(function (e) { return e.category === catId; });
+    return seededShuffle(pool, Date.now()).map(function (e) { return e.id; });
   }
 
-  function dailyPending() {
-    return state.daily.ids.filter(function (id) {
-      return state.daily.done.indexOf(id) === -1;
-    }).map(function (id) { return MAP[id]; }).filter(Boolean);
+  function filteredDeckTitle() {
+    var cat = ui.lib.cat !== 'all' && CAT[ui.lib.cat] ? CAT[ui.lib.cat].name : '';
+    var source = '';
+    if (ui.lib.source === 'reading') source = '核心词';
+    if (ui.lib.source === 'speak') source = '口语语块';
+    if (ui.lib.source === 'idioms') source = '习语';
+    if (ui.lib.source === 'fav') source = '我的收藏';
+    if (cat && source) return cat + ' · ' + source;
+    if (cat) return cat;
+    if (source) return source;
+    return '全部词库';
   }
 
   function isKnown(id) {
@@ -354,11 +591,7 @@
   }
 
   function renderHome() {
-    var daily = dailyEntries();
-    var done = state.daily.done.length;
-    var total = state.daily.ids.length || 12;
-    var pending = dailyPending();
-    var hero = pending[0] || daily[0] || ENTRIES[0];
+    var hero = featuredEntry();
     ui.heroId = hero.id;
 
     var heroImg = $('#heroImg');
@@ -372,20 +605,22 @@
     $('#heroPhonetic').textContent = hero.phonetic || '';
     $('#heroCn').textContent = hero.cn;
     $('#heroLine').textContent = hero.examples.length ? '“' + teaser(hero.examples[0], 104) + '”' : '点开词卡，看看它的用法。';
-    $('#heroBadge').textContent = hero.kind === 'word' ? "TODAY'S WORD" : (hero.kind === 'idiom' ? "TODAY'S IDIOM" : "TODAY'S PHRASE");
+    $('#heroBadge').textContent = hero.kind === 'word' ? 'A WORD TO START' : (hero.kind === 'idiom' ? 'AN IDIOM TO START' : 'A PHRASE TO START');
 
     var cta = $('#heroCta span');
-    if (cta) cta.textContent = pending.length ? (done ? '继续今日学习' : '开始今日学习') : '复习今日 12 词';
+    if (cta) cta.textContent = '开始自由背诵';
 
+    var knownCount = Object.keys(state.known).filter(function (k) { return state.known[k]; }).length;
+    var total = ENTRIES.length;
     var circumference = 125.6;
-    var pct = total ? Math.min(1, done / total) : 0;
+    var pct = total ? Math.min(1, knownCount / total) : 0;
     var ring = $('#ringProgress');
     if (ring) ring.setAttribute('stroke-dashoffset', String(circumference * (1 - pct)));
-    $('#ringText').textContent = done + '/' + total;
-    $('#dailyTitle').textContent = pending.length ? '今日 12 词' : '今日已完成';
-    $('#dailySub').textContent = pending.length ? '先看图猜词，再翻面确认' : '做得很好，明天再来一组';
+    $('#ringText').textContent = Math.round(pct * 100) + '%';
+    $('#dailyTitle').textContent = '自由背诵';
+    $('#dailySub').textContent = '不设每日上限 · 左右滑动切换词卡';
 
-    $('#statMastered').textContent = Object.keys(state.known).filter(function (k) { return state.known[k]; }).length;
+    $('#statMastered').textContent = knownCount;
     $('#statFav').textContent = Object.keys(state.fav).filter(function (k) { return state.fav[k]; }).length;
     $('#statQuiz').textContent = state.quizBest;
 
@@ -394,10 +629,10 @@
       var html = '';
       for (var i = 0; i < CATEGORIES.length; i++) {
         var c = CATEGORIES[i];
-        html += '<button class="cat-card" type="button" data-cat="' + c.id + '" aria-label="查看' + esc(c.name) + '">' +
+        html += '<button class="cat-card" type="button" data-cat="' + c.id + '" aria-label="背诵' + esc(c.name) + '">' +
           '<img src="' + c.img + '" alt="" loading="lazy" />' +
           '<span class="cat-card-body"><span class="cat-name">' + esc(c.name) + '</span>' +
-          '<span class="cat-meta"><span class="cat-en">' + esc(c.en) + '</span><span class="cat-count">' + c.count + ' 词</span></span></span>' +
+          '<span class="cat-meta"><span class="cat-en">' + esc(c.en) + '</span><span class="cat-count">' + c.count + ' 词 · 背诵</span></span></span>' +
           '</button>';
       }
       grid.innerHTML = html;
@@ -483,6 +718,12 @@
     }
     $('#listCount').textContent = '共 ' + all.length + ' 个表达';
     $('#libraryCount').textContent = DATA.meta.total + ' 个表达，按场景与来源整理';
+    var studyBtn = $('#studyFiltered');
+    if (studyBtn) {
+      studyBtn.hidden = !all.length;
+      var label = studyBtn.querySelector('span');
+      if (label) label.textContent = '背诵「' + filteredDeckTitle() + '」· ' + all.length + ' 个';
+    }
   }
 
   function renderLibrary() {
@@ -597,9 +838,6 @@
     state.review[id] = 'known';
     if (state.seen[id]) state.seen[id]++;
     else state.seen[id] = 1;
-    if (state.daily.ids.indexOf(id) !== -1 && state.daily.done.indexOf(id) === -1) {
-      state.daily.done.push(id);
-    }
     touchStreak();
     saveSoon();
     refreshDetailAction();
@@ -611,22 +849,23 @@
 
   /* ---------------- study ---------------- */
 
-  function startStudy(ids, title) {
+  function startStudy(ids, title, shuffle) {
     var clean = [];
     for (var i = 0; i < ids.length; i++) {
       if (MAP[ids[i]] && clean.indexOf(ids[i]) === -1) clean.push(ids[i]);
     }
     if (!clean.length) {
-      toast('这一组已经学完了');
+      toast('这个板块还没有可背诵的内容');
       return;
     }
+    if (shuffle) clean = seededShuffle(clean, Date.now());
     ui.study = {
       ids: clean,
       idx: 0,
       revealed: false,
       counts: { known: 0, fuzzy: 0, unknown: 0 },
       again: [],
-      title: title || '今日学习'
+      title: title || '自由背诵'
     };
     var layer = $('#studyLayer');
     layer.hidden = false;
@@ -667,7 +906,7 @@
     }
     var e = MAP[s.ids[s.idx]];
     counter.textContent = (s.idx + 1) + ' / ' + s.ids.length;
-    bar.style.width = Math.round((s.idx / s.ids.length) * 100) + '%';
+    bar.style.width = Math.round(((s.idx + 1) / s.ids.length) * 100) + '%';
     fav.classList.toggle('is-fav', !!state.fav[e.id]);
     $('#studyHeartPath').setAttribute('fill', state.fav[e.id] ? 'currentColor' : 'none');
 
@@ -677,6 +916,7 @@
       '<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 9v6h4l5 4V5L9 9H5z" fill="currentColor"/><path d="M17 8.5c1.2 1 1.2 6 0 7" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/></svg></button></div>' +
       (e.phonetic ? '<div class="s-phon">' + esc(e.phonetic) + '</div>' : '') +
       '<p class="s-hint">' + (s.revealed ? (e.kind === 'word' ? '看一眼例句，再把它说出口。' : '把这句话放进一个真实场景里。') : (e.kind === 'word' ? '先看例图，回忆它的意思，再翻面确认。' : '先想一想：这句话会在什么场景里出现？')) + '</p>' +
+      '<div class="swipe-hint"><span>←</span> 左右滑动切换词卡 <span>→</span></div>' +
       (s.revealed ? '' : '<div class="study-whisper"><span class="eyebrow">BEFORE YOU FLIP</span><p>先别急着看答案：用这个词，在心里造一个和你有关的句子。</p></div>');
 
     if (s.revealed) {
@@ -700,13 +940,32 @@
     $('#studyCard').innerHTML = html;
     var actions = $('#studyActions');
     if (!s.revealed) {
-      actions.innerHTML = '<button class="reveal-btn" type="button" data-mark="reveal">显示释义</button>';
+      actions.innerHTML = '<button class="study-nav-btn" type="button" data-nav="-1" aria-label="上一张">←</button>' +
+        '<button class="reveal-btn" type="button" data-mark="reveal">显示释义</button>' +
+        '<button class="study-nav-btn" type="button" data-nav="1" aria-label="下一张">→</button>';
     } else {
       actions.innerHTML = '<button class="mark-btn unknown" type="button" data-mark="unknown">没记住<small>等会儿再看</small></button>' +
         '<button class="mark-btn" type="button" data-mark="fuzzy">有点印象<small>还需要复习</small></button>' +
         '<button class="mark-btn known" type="button" data-mark="known">记住了<small>加入已掌握</small></button>';
     }
     $('#studyScroll').scrollTop = 0;
+  }
+
+  function studyNav(delta) {
+    var s = ui.study;
+    if (!s) return;
+    var next = s.idx + delta;
+    if (next < 0) {
+      toast('已经是第一张了');
+      return;
+    }
+    if (next >= s.ids.length) {
+      toast('已经是最后一张了，按「记住了」完成这一组');
+      return;
+    }
+    s.idx = next;
+    s.revealed = false;
+    renderStudy();
   }
 
   function renderStudyDone() {
@@ -725,7 +984,8 @@
       '<div><b>' + s.counts.unknown + '</b><span>没记住</span></div></div>' +
       '<div class="done-actions">' +
       (again.length ? '<button class="primary-btn" type="button" data-done-action="again">复习没记住的 ' + again.length + ' 个</button>' : '') +
-      '<button class="ghost-btn" type="button" data-done-action="home">回到今日</button></div></div>';
+      '<button class="ghost-btn" type="button" data-done-action="new">再随机一组</button>' +
+      '<button class="ghost-btn" type="button" data-done-action="home">回到首页</button></div></div>';
     $('#studyCard').innerHTML = html;
     $('#studyActions').innerHTML = '';
   }
@@ -747,10 +1007,6 @@
     }
     state.review[id] = kind;
     state.seen[id] = (state.seen[id] || 0) + 1;
-    if (state.daily.ids.indexOf(id) !== -1 && state.daily.done.indexOf(id) === -1) {
-      state.daily.done.push(id);
-      if (state.daily.done.length === state.daily.ids.length) toast('今日 12 词完成，做得很好');
-    }
     touchStreak();
     saveSoon();
     s.idx++;
@@ -938,7 +1194,7 @@
     $('#resultText').textContent = score >= 9 ? '这组词已经被你拿下了。去词库里看看收藏，顺手复习一遍。' :
       (score >= 7 ? '只差一点点。错题里往往藏着最值得再看一眼的表达。' :
         (score >= 5 ? '记住画面，再记词义，会比硬背更牢。再来一组试试。' :
-          '别急，先回到今日学习，把例图和例句连起来。'));
+          '别急，先回到自由背诵，把例图和例句连起来。'));
     var wrong = ui.quiz.wrong;
     var list = $('#wrongList');
     if (wrong.length) {
@@ -991,6 +1247,7 @@
     for (var i = 0; i < segmented.length; i++) {
       segmented[i].classList.toggle('is-active', segmented[i].getAttribute('data-lang') === state.accent);
     }
+    renderSyncStatus();
   }
 
   /* ---------------- navigation ---------------- */
@@ -1048,24 +1305,19 @@
       if (ui.heroId) openDetail(ui.heroId);
     });
     $('#heroCta').addEventListener('click', function () {
-      var ids = dailyPending().map(function (e) { return e.id; });
-      if (!ids.length) ids = state.daily.ids.slice();
-      startStudy(ids, '今日 12 词');
+      startStudy(allDeckIds(), '自由背诵');
     });
     $('#dailyReview').addEventListener('click', function () {
-      var ids = dailyPending().map(function (e) { return e.id; });
-      if (!ids.length) ids = state.daily.ids.slice();
-      startStudy(ids, '今日 12 词');
+      startStudy(allDeckIds(), '自由背诵');
     });
 
     $('#categoryGrid').addEventListener('click', function (ev) {
       var card = ev.target.closest('[data-cat]');
       if (!card) return;
-      ui.lib.source = 'all';
-      ui.lib.cat = card.getAttribute('data-cat');
-      ui.lib.q = '';
-      ui.lib.limit = 30;
-      switchTab('library');
+      var catId = card.getAttribute('data-cat');
+      var c = CAT[catId];
+      if (!c) return;
+      startStudy(categoryDeckIds(catId), c.name);
     });
 
     $('#sourceChips').addEventListener('click', function (ev) {
@@ -1107,6 +1359,14 @@
     $('#resetFilters').addEventListener('click', function () {
       ui.lib = { source: 'all', cat: 'all', q: '', limit: 30 };
       renderLibrary();
+    });
+    $('#studyFiltered').addEventListener('click', function () {
+      var ids = filteredEntries().map(function (e) { return e.id; });
+      if (!ids.length) {
+        toast('当前筛选没有可背诵的词');
+        return;
+      }
+      startStudy(ids, filteredDeckTitle(), true);
     });
 
     $('#wordList').addEventListener('click', function (ev) {
@@ -1152,6 +1412,11 @@
       $('#studyHeartPath').setAttribute('fill', state.fav[e.id] ? 'currentColor' : 'none');
     });
     $('#studyActions').addEventListener('click', function (ev) {
+      var nav = ev.target.closest('[data-nav]');
+      if (nav && ui.study) {
+        studyNav(parseInt(nav.getAttribute('data-nav'), 10));
+        return;
+      }
       var btn = ev.target.closest('[data-mark]');
       if (!btn || !ui.study) return;
       var mark = btn.getAttribute('data-mark');
@@ -1175,8 +1440,31 @@
         var ids = ui.study.again.slice();
         startStudy(ids, '错词重练');
       }
+      if (act === 'new') {
+        startStudy(allDeckIds(), '自由背诵');
+      }
       if (act === 'home') closeStudy();
     });
+
+    var studyScroll = $('#studyScroll');
+    var touchX = 0;
+    var touchY = 0;
+    var trackingSwipe = false;
+    studyScroll.addEventListener('touchstart', function (ev) {
+      if (ev.touches.length !== 1 || !ui.study) return;
+      trackingSwipe = true;
+      touchX = ev.touches[0].clientX;
+      touchY = ev.touches[0].clientY;
+    }, { passive: true });
+    studyScroll.addEventListener('touchend', function (ev) {
+      if (!trackingSwipe || !ui.study || !ev.changedTouches.length) return;
+      trackingSwipe = false;
+      var dx = ev.changedTouches[0].clientX - touchX;
+      var dy = ev.changedTouches[0].clientY - touchY;
+      if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+        studyNav(dx < 0 ? 1 : -1);
+      }
+    }, false);
 
     $('#startQuiz').addEventListener('click', startQuiz);
     $('#quizCategoryChips').addEventListener('click', function (ev) {
@@ -1211,6 +1499,33 @@
       toast(state.accent === 'en-US' ? '已切换到美音' : '已切换到英音');
     });
 
+    $('#cloudSyncBtn').addEventListener('click', function () {
+      syncCloud(true);
+    });
+    $('#exportSync').addEventListener('click', function () {
+      openSyncDialog('export');
+    });
+    $('#importSync').addEventListener('click', function () {
+      openSyncDialog('import');
+    });
+    $('#syncClose').addEventListener('click', closeSyncDialog);
+    $('#syncBackdrop').addEventListener('click', closeSyncDialog);
+    $('#syncSelect').addEventListener('click', function () {
+      var area = $('#syncText');
+      area.focus();
+      area.select();
+    });
+    $('#syncApply').addEventListener('click', function () {
+      try {
+        applySyncCode($('#syncText').value);
+        closeSyncDialog();
+        renderSyncStatus();
+        toast('同步码已导入，记录已合并');
+      } catch (e) {
+        toast('同步码无效，请检查后重试');
+      }
+    });
+
     $('#goFav').addEventListener('click', function () {
       ui.lib = { source: 'fav', cat: 'all', q: '', limit: 30 };
       switchTab('library');
@@ -1227,19 +1542,22 @@
     });
     $('#resetProgress').addEventListener('click', function () {
       if (!window.confirm('确定要清空所有学习记录吗？这个操作不能撤销。')) return;
+      var keepCloudId = state.cloudId;
       state = freshState();
-      ensureDaily();
+      state.cloudId = keepCloudId;
       saveSoon();
       renderHome();
       renderProfile();
       renderQuizStart();
+      renderSyncStatus();
       if (ui.tab === 'library') renderList(true);
       toast('学习记录已清空');
     });
 
     document.addEventListener('keydown', function (ev) {
       if (ev.key === 'Escape' || ev.keyCode === 27) {
-        if (!$('#sheetLayer').hidden) closeDetail();
+        if (!$('#syncLayer').hidden) closeSyncDialog();
+        else if (!$('#sheetLayer').hidden) closeDetail();
         else if (!$('#studyLayer').hidden) closeStudy();
       }
     });
@@ -1251,24 +1569,26 @@
     buildCategoryChips();
     buildQuizCategoryChips();
     bindEvents();
-    ensureDaily();
     renderHome();
     renderProfile();
     renderQuizStart();
+    renderSyncStatus();
     Store.get().then(function (saved) {
       if (saved) mergeState(saved);
-      ensureDaily();
       stateLoaded = true;
       renderHome();
       renderProfile();
       renderQuizStart();
+      renderSyncStatus();
       if (ui.tab === 'library') renderList(true);
       if (pendingSave) {
         pendingSave = false;
         saveSoon();
       }
+      if (cloudApi()) syncCloud(false);
     }, function () {
       stateLoaded = true;
+      renderSyncStatus();
     });
   }
 
